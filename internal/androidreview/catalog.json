@@ -1,0 +1,149 @@
+{
+  "version": "android-risk-v1",
+  "patterns": [
+    {
+      "id": "LC-01",
+      "domain": "lifecycle",
+      "title": "Callback touches destroyed UI",
+      "signal": "Changed callback, coroutine or listener accesses a view",
+      "applicability": "UI owner may be destroyed before asynchronous callback returns",
+      "investigation": "Trace registration, cancellation, owner and callback access across new and old code",
+      "rule": "Access must occur only while the relevant UI owner is valid",
+      "counterexample": "Owner-bound cancellation or checked lifecycle prevents stale access",
+      "pending_condition": "Lifecycle ownership or asynchronous order is unknown",
+      "source": "https://developer.android.com/guide/components/activities/activity-lifecycle"
+    },
+    {
+      "id": "LC-02",
+      "domain": "lifecycle",
+      "title": "Required state is not restored",
+      "signal": "Change to initialization or recreation of state",
+      "applicability": "Configuration change or process recreation is possible and state must be restored",
+      "investigation": "Identify state owner, restore path and distinction between recreation and process death",
+      "rule": "Preserve only required user state across applicable recreation",
+      "counterexample": "Transient state is intentionally reset or reconstructed from durable data",
+      "pending_condition": "Required persistence policy or restoration is unknown",
+      "source": "https://developer.android.com/topic/libraries/architecture/saving-states"
+    },
+    {
+      "id": "LC-03",
+      "domain": "lifecycle",
+      "title": "Duplicate listener or task on reentry",
+      "signal": "Added registration or repeated lifecycle callback",
+      "applicability": "Page can reenter or recreate",
+      "investigation": "Inspect subscription lifetime, unregister, reentry and idempotence",
+      "rule": "Number of active subscriptions must match intended lifecycle",
+      "counterexample": "Single owner or idempotent registration prevents duplication",
+      "pending_condition": "Call frequency or owner is unknown",
+      "source": "https://developer.android.com/guide/components/activities/activity-lifecycle"
+    },
+    {
+      "id": "LC-04",
+      "domain": "lifecycle",
+      "title": "Task writes to an invalid target after lifecycle transition",
+      "signal": "Background or destroyed UI completion changes state",
+      "applicability": "Work can outlive the screen or foreground transition",
+      "investigation": "Trace task ownership, cancellation and target identity",
+      "rule": "Completion must affect only a valid intended target",
+      "counterexample": "Durable work has independent ownership and never accesses obsolete UI",
+      "pending_condition": "Task ownership or completion order is unknown",
+      "source": "https://developer.android.com/guide/components/activities/activity-lifecycle"
+    },
+    {
+      "id": "ST-01",
+      "domain": "state_consistency",
+      "title": "Older result overwrites newer state",
+      "signal": "Concurrent save, edit or asynchronous state write",
+      "applicability": "Multiple requests can complete out of order",
+      "investigation": "Trace request IDs, versions, synchronization and update ordering",
+      "rule": "A stale result must not override newer accepted state",
+      "counterexample": "Single flight, version check or serialization prevents stale writes",
+      "pending_condition": "Order or concurrency guarantee is unknown",
+      "source": "https://developer.android.com/topic/architecture/recommendations"
+    },
+    {
+      "id": "ST-02",
+      "domain": "state_consistency",
+      "title": "State cannot recover from error or cancellation",
+      "signal": "Modified loading or error paths",
+      "applicability": "Operation can fail or be canceled",
+      "investigation": "Enumerate state transitions and inspect all exit paths",
+      "rule": "Reachable terminal paths must restore valid state according to contract",
+      "counterexample": "All exits restore state or deliberate termination is allowed",
+      "pending_condition": "Error contract or exit behavior is unknown",
+      "source": "https://developer.android.com/topic/architecture/recommendations"
+    },
+    {
+      "id": "ST-03",
+      "domain": "state_consistency",
+      "title": "UI and persisted state disagree",
+      "signal": "Different sources update same entity",
+      "applicability": "UI and repository represent the same logical state",
+      "investigation": "Trace authority, transaction, observation and refresh",
+      "rule": "State consistency must follow the documented source-of-truth and synchronization policy",
+      "counterexample": "Explicit eventual consistency with functioning reconciliation",
+      "pending_condition": "Authority or synchronization contract is unknown",
+      "source": "https://developer.android.com/topic/architecture/recommendations"
+    },
+    {
+      "id": "ST-04",
+      "domain": "state_consistency",
+      "title": "Late completion affects another entity",
+      "signal": "Changed navigation, selected ID or callback",
+      "applicability": "User can switch entity before a request completes",
+      "investigation": "Check entity IDs, cancellation and write target",
+      "rule": "Completion must remain associated with its initiating entity",
+      "counterexample": "Entity-keyed state or stale-result rejection prevents cross-entity writes",
+      "pending_condition": "Identity correlation is unknown",
+      "source": "https://developer.android.com/topic/architecture/recommendations"
+    },
+    {
+      "id": "DL-01",
+      "domain": "data_loss",
+      "title": "Failed save clears editable content",
+      "signal": "Clearing or navigation around save completion",
+      "applicability": "User text requires preservation on save failure",
+      "investigation": "Trace save response, exception paths, draft and recovery",
+      "rule": "Do not irreversibly discard unsaved content on unsuccessful save unless explicitly allowed",
+      "counterexample": "Clear only after confirmed success or reliable draft recovery",
+      "pending_condition": "Failure behavior or recovery contract is unknown",
+      "source": "https://developer.android.com/topic/architecture/recommendations"
+    },
+    {
+      "id": "DL-02",
+      "domain": "data_loss",
+      "title": "Required unsaved content lost on process recreation",
+      "signal": "Changed draft state or persistence",
+      "applicability": "Content has an explicit preservation requirement",
+      "investigation": "Inspect persistence timing and reconstruction across relevant recreation",
+      "rule": "Required content must be recoverable under defined lifecycle conditions",
+      "counterexample": "Temporary content may be discarded or reliable draft exists",
+      "pending_condition": "Preservation requirement or actual persistence is unknown",
+      "source": "https://developer.android.com/topic/libraries/architecture/saving-states"
+    },
+    {
+      "id": "DL-03",
+      "domain": "data_loss",
+      "title": "Partial write destroys prior content",
+      "signal": "Multiple writes, deletion or overwrite",
+      "applicability": "A write or update can partially fail",
+      "investigation": "Inspect atomicity, rollback, failure path and old data protection",
+      "rule": "Failure must not destroy previously committed data without explicit policy",
+      "counterexample": "Verified transaction or atomic replacement protects old data",
+      "pending_condition": "Storage contract or atomicity is unknown",
+      "source": "https://developer.android.com/topic/architecture/recommendations"
+    },
+    {
+      "id": "DL-04",
+      "domain": "data_loss",
+      "title": "Race or conflict discards newer valid data",
+      "signal": "Concurrent updates or deletion of a shared entity",
+      "applicability": "Conflicting operations can target the same data",
+      "investigation": "Trace versions, IDs, update order and conflict handling",
+      "rule": "Conflict policy must preserve intended valid data",
+      "counterexample": "Explicit valid conflict policy or version check prevents wrong overwrite",
+      "pending_condition": "Conflict policy or interleaving is unknown",
+      "source": "https://developer.android.com/topic/architecture/recommendations"
+    }
+  ]
+}
