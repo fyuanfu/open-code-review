@@ -262,6 +262,7 @@ func registerScanFlags(cmd *cobra.Command, opts *scanOptions) {
 
 // registerDelegateFlags registers all delegate shared flags on cmd, binding to opts.
 func registerDelegateFlags(cmd *cobra.Command, opts *delegateOptions) {
+	cmd.Flags().BoolVar(&opts.androidReview, "android-review", false, "enable Android specialist review protocol")
 	addRepoFlag(cmd, &opts.repoDir)
 	addDiffFlags(cmd, &opts.from, &opts.to, &opts.commit)
 	addExcludeFlag(cmd, &opts.excludes)

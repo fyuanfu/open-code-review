@@ -18,6 +18,7 @@ import (
 )
 
 type delegateOptions struct {
+	androidReview  bool
 	repoDir        string
 	from           string
 	to             string
@@ -94,12 +95,14 @@ func init() {
 	registerDelegateFlags(delegateRuleCmd, &delegateRuleOpts)
 	delegateCmd.AddCommand(delegatePreviewCmd)
 	delegateCmd.AddCommand(delegateRuleCmd)
+	registerDelegateAndroidValidate()
 }
 
 // delegateContext holds the shared state for delegate sub-commands.
 type delegateContext struct {
-	cc   *commonContext
-	opts delegateOptions
+	cc         *commonContext
+	opts       delegateOptions
+	resolution *diff.InputResolution
 }
 
 func loadDelegateContext(opts delegateOptions) (*delegateContext, error) {
@@ -131,14 +134,24 @@ func loadDelegateContext(opts delegateOptions) (*delegateContext, error) {
 // the host agent reviews with its own context window, so OCR's max_tokens is
 // not the limit that applies to delegated work.
 func (dc *delegateContext) preview(ctx context.Context) (*agent.DiffPreview, error) {
-	return agent.Preview(ctx, agent.Args{
-		RepoDir:    dc.cc.RepoDir,
-		From:       dc.opts.from,
-		To:         dc.opts.to,
-		Commit:     dc.opts.commit,
-		FileFilter: dc.cc.FileFilter,
-		GitRunner:  dc.cc.GitRunner,
-	})
+	args := agent.Args{
+		RepoDir:       dc.cc.RepoDir,
+		From:          dc.opts.from,
+		To:            dc.opts.to,
+		Commit:        dc.opts.commit,
+		FileFilter:    dc.cc.FileFilter,
+		GitRunner:     dc.cc.GitRunner,
+		AndroidReview: dc.opts.androidReview,
+	}
+	if dc.opts.androidReview {
+		resolution, err := agent.ResolveComparisonInput(ctx, args)
+		if err != nil {
+			return nil, err
+		}
+		dc.resolution = resolution
+		args.SealedInput = resolution
+	}
+	return agent.Preview(ctx, args)
 }
 
 // mergeBase computes the merge-base for range mode. Returns "" for other modes.
@@ -178,10 +191,23 @@ func executeDelegatePreview(opts delegateOptions) error {
 	if err != nil {
 		return fmt.Errorf("preview failed: %w", err)
 	}
-	mergeBase := dc.mergeBase(ctx)
+	var android *delegateAndroidPreview
+	var mergeBase string
+	if opts.androidReview {
+		android, err = dc.androidPreview(preview)
+		if err != nil {
+			return err
+		}
+		if dc.reviewMode() == "range" {
+			mergeBase = dc.resolution.ResolvedBase
+		}
+	} else {
+		mergeBase = dc.mergeBase(ctx)
+	}
 	if opts.format == "json" {
 		return writeDelegateJSON(delegatePreviewJSON{
 			SchemaVersion:   delegateSchemaVersion,
+			AndroidReview:   android,
 			Mode:            dc.reviewMode(),
 			Repository:      dc.cc.RepoDir,
 			From:            dc.opts.from,
@@ -232,6 +258,10 @@ func executeDelegatePreview(opts delegateOptions) error {
 		fmt.Println()
 	}
 
+	if android != nil {
+		fmt.Println("\n## Android review")
+		return writeDelegateJSON(android)
+	}
 	return nil
 }
 
@@ -242,13 +272,24 @@ func executeDelegateRule(opts delegateOptions, paths []string) error {
 	}
 
 	groups := delegate.GroupRules(dc.resolver(), paths)
+	var android *delegateAndroidRules
+	if opts.androidReview {
+		android, err = androidRules()
+		if err != nil {
+			return err
+		}
+	}
 	if opts.format == "json" {
 		return writeDelegateJSON(delegateRulesJSON{
 			SchemaVersion: delegateSchemaVersion,
 			Groups:        ruleGroupsJSON(groups),
+			AndroidReview: android,
 		})
 	}
 	fmt.Print(delegate.RuleGroupsMarkdown(groups))
+	if android != nil {
+		fmt.Printf("\n## Android review (%s)\n%s\n", android.CatalogVersion, android.Guidance)
+	}
 	return nil
 }
 
@@ -263,6 +304,7 @@ type delegatePreviewFileJSON struct {
 }
 
 type delegatePreviewJSON struct {
+	AndroidReview   *delegateAndroidPreview   `json:"android_review,omitempty"`
 	SchemaVersion   string                    `json:"schema_version"`
 	Mode            string                    `json:"mode"`
 	Repository      string                    `json:"repository"`
@@ -289,6 +331,7 @@ type delegateRuleGroupJSON struct {
 }
 
 type delegateRulesJSON struct {
+	AndroidReview *delegateAndroidRules   `json:"android_review,omitempty"`
 	SchemaVersion string                  `json:"schema_version"`
 	Groups        []delegateRuleGroupJSON `json:"groups"`
 }

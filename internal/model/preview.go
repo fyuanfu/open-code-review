@@ -81,6 +81,8 @@ type PreviewEntry struct {
 // Preview is the full preview result, mode-agnostic so cmd/opencodereview
 // can render it the same way for review and scan.
 type Preview struct {
+	// SelectedDiffs is internal to opt-in Android delegation; never serialize source here.
+	SelectedDiffs   []Diff         `json:"-"`
 	Entries         []PreviewEntry `json:"files"`
 	TotalInsertions int64          `json:"total_insertions"`
 	TotalDeletions  int64          `json:"total_deletions"`

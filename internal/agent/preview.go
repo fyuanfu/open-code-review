@@ -110,6 +110,9 @@ func (a *Agent) preview(ctx context.Context) (*DiffPreview, error) {
 		}
 		if entry.WillReview {
 			result.ReviewableCount++
+			if a.args.AndroidReview {
+				result.SelectedDiffs = append(result.SelectedDiffs, dec.Diff)
+			}
 		} else {
 			result.ExcludedCount++
 		}

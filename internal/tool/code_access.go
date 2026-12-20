@@ -81,6 +81,11 @@ func (access *CodeAccess) ReadEvidence(ctx context.Context, side, path string) (
 	default:
 		return "", fmt.Errorf("invalid source side")
 	}
+	return reader.ReadEvidence(ctx, path)
+}
+
+// ReadEvidence bounds source reads, including live workspace reads.
+func (reader *FileReader) ReadEvidence(ctx context.Context, path string) (string, error) {
 	const limit = 4 * 1024 * 1024
 	var content strings.Builder
 	err := reader.read(ctx, path, func(source io.Reader) error {

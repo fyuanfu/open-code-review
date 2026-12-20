@@ -67,6 +67,11 @@ func (a *Agent) whyExcluded(d model.Diff) ExcludeReason {
 	return a.staticExclusion(d)
 }
 
+// EvidenceExclusion applies the same static path policy to a cross-file evidence reference.
+func EvidenceExclusion(args Args, path string) ExcludeReason {
+	return (&Agent{args: args}).staticExclusion(model.Diff{OldPath: path, NewPath: path})
+}
+
 func (a *Agent) staticExclusion(d model.Diff) ExcludeReason {
 	if d.IsBinary {
 		return ExcludeBinary
