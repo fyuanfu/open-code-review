@@ -16,6 +16,7 @@ type unit struct {
 	scope       model.AndroidScope
 	assessments map[model.AndroidDomain]model.AndroidAssessment
 	findings    map[string]model.AndroidFinding
+	retractions map[string]model.AndroidRetraction
 	completed   bool
 	reason      string
 }
@@ -82,7 +83,7 @@ func (s *Store) RegisterScope(scope model.AndroidScope) error {
 		}
 	}
 	scope.Targets = slices.Clone(scope.Targets)
-	s.units[scope.UnitID] = &unit{scope: scope, assessments: make(map[model.AndroidDomain]model.AndroidAssessment), findings: make(map[string]model.AndroidFinding)}
+	s.units[scope.UnitID] = &unit{scope: scope, assessments: make(map[model.AndroidDomain]model.AndroidAssessment), findings: make(map[string]model.AndroidFinding), retractions: make(map[string]model.AndroidRetraction)}
 	return nil
 }
 
@@ -97,9 +98,34 @@ func (s *Store) Submit(scope model.AndroidScope, a model.AndroidAssessment, chec
 	if u == nil || !sameScope(u.scope, scope) {
 		return nil, fmt.Errorf("assessment does not match registered unit")
 	}
-	if old, ok := u.assessments[checked.Domain]; ok && old.Disposition == "findings" && checked.Disposition != "findings" {
-		return nil, fmt.Errorf("an assessment cannot silently withdraw earlier findings")
+	retracting := make(map[string]bool)
+	for _, r := range checked.Retractions {
+		f, ok := u.findings[r.FindingID]
+		if !ok || f.Domain != string(checked.Domain) {
+			return nil, fmt.Errorf("retraction must refer to an active finding in this domain")
+		}
+		retracting[r.FindingID] = true
 	}
+	for _, f := range checked.Findings {
+		if retracting[f.ID] {
+			return nil, fmt.Errorf("cannot submit and retract the same finding")
+		}
+		if _, ok := u.retractions[f.ID]; ok {
+			return nil, fmt.Errorf("retracted finding cannot be silently reinstated")
+		}
+	}
+	if checked.Disposition != "findings" {
+		for id, f := range u.findings {
+			if f.Domain == string(checked.Domain) && !retracting[id] {
+				return nil, fmt.Errorf("an assessment cannot silently withdraw earlier findings")
+			}
+		}
+	}
+	for _, r := range checked.Retractions {
+		delete(u.findings, r.FindingID)
+		u.retractions[r.FindingID] = r
+	}
+
 	var newConfirmed []model.LlmComment
 	for _, f := range checked.Findings {
 		old, exists := u.findings[f.ID]
@@ -114,6 +140,7 @@ func (s *Store) Submit(scope model.AndroidScope, a model.AndroidAssessment, chec
 		}
 	}
 	checked.Findings = nil
+	checked.Retractions = nil
 	u.assessments[checked.Domain] = checked
 	return newConfirmed, nil
 }
@@ -132,7 +159,13 @@ func (s *Store) Report(surviving []model.LlmComment, limitations []string) ([]mo
 	defer s.mu.Unlock()
 	r := model.AndroidReviewReport{Version: 1, Enabled: true, Status: "complete", CatalogVersion: s.catalog.Version, Units: []model.AndroidUnitResult{}, PendingRisks: []model.AndroidFinding{}, Limitations: append([]string{}, limitations...)}
 	confirmed := make(map[string]model.AndroidFinding)
+	retracted := make(map[string]bool)
 	for _, u := range s.units {
+		for id, r0 := range u.retractions {
+			retracted[id] = true
+			r0.Evidence = slices.Clone(r0.Evidence)
+			r.Retractions = append(r.Retractions, r0)
+		}
 		for id, f := range u.findings {
 			if f.Status == "confirmed_defect" {
 				confirmed[id] = f
@@ -148,6 +181,9 @@ func (s *Store) Report(surviving []model.LlmComment, limitations []string) ([]mo
 		}
 		f, ok := confirmed[cm.Android.ID]
 		if !ok {
+			if retracted[cm.Android.ID] {
+				continue
+			}
 			r.Limitations = append(r.Limitations, "unregistered Android finding omitted")
 			continue
 		}
@@ -226,7 +262,26 @@ func (s *Store) Report(surviving []model.LlmComment, limitations []string) ([]mo
 		r.Limitations = append(r.Limitations, "no_files")
 	}
 	sort.Slice(r.PendingRisks, func(i, j int) bool { return r.PendingRisks[i].ID < r.PendingRisks[j].ID })
+	sort.Slice(r.Retractions, func(i, j int) bool { return r.Retractions[i].FindingID < r.Retractions[j].FindingID })
 	sort.Strings(r.Limitations)
 	r.Counts.PendingRisks = len(r.PendingRisks)
 	return passed, r
+}
+
+func (s *Store) MissingDomains(unitID string) []model.AndroidDomain {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.units[unitID]
+	var missing []model.AndroidDomain
+	for _, domain := range domains() {
+		if u == nil {
+			missing = append(missing, domain)
+			continue
+		}
+		a, ok := u.assessments[domain]
+		if !ok || a.Disposition == "incomplete" {
+			missing = append(missing, domain)
+		}
+	}
+	return missing
 }

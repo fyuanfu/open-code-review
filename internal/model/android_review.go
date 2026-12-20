@@ -52,12 +52,19 @@ type AndroidFinding struct {
 	RelatedPatterns []string          `json:"related_patterns,omitempty"`
 }
 
+type AndroidRetraction struct {
+	FindingID string            `json:"finding_id"`
+	Reason    string            `json:"reason"`
+	Evidence  []AndroidEvidence `json:"evidence"`
+}
+
 type AndroidAssessment struct {
-	UnitID      string           `json:"unit_id"`
-	Domain      AndroidDomain    `json:"domain"`
-	Disposition string           `json:"disposition"`
-	Rationale   string           `json:"rationale"`
-	Findings    []AndroidFinding `json:"findings"`
+	Retractions []AndroidRetraction `json:"retractions,omitempty"`
+	UnitID      string              `json:"unit_id"`
+	Domain      AndroidDomain       `json:"domain"`
+	Disposition string              `json:"disposition"`
+	Rationale   string              `json:"rationale"`
+	Findings    []AndroidFinding    `json:"findings"`
 }
 
 type AndroidDomainResult struct {
@@ -83,6 +90,7 @@ type AndroidCounts struct {
 }
 
 type AndroidReviewReport struct {
+	Retractions      []AndroidRetraction `json:"retractions,omitempty"`
 	Version          int                 `json:"version"`
 	Enabled          bool                `json:"enabled"`
 	Status           string              `json:"status"`

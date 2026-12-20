@@ -265,5 +265,249 @@
         "additionalProperties": false
       }
     }
+  },
+  {
+    "name": "submit_android_assessment",
+    "definition": {
+      "name": "submit_android_assessment",
+      "description": "Submit one Android domain assessment for the current review group. The runner binds the scope. Confirmed defects pass through the normal review comment pipeline; pending risks are reported separately. Submit all three domains before task_done.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string",
+            "enum": [
+              "lifecycle",
+              "state_consistency",
+              "data_loss"
+            ]
+          },
+          "disposition": {
+            "type": "string",
+            "enum": [
+              "findings",
+              "no_issue",
+              "not_applicable",
+              "incomplete"
+            ]
+          },
+          "rationale": {
+            "type": "string",
+            "description": "Evidence-based rationale for the assessment"
+          },
+          "findings": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "pattern_id": {
+                  "type": "string",
+                  "description": "Catalog pattern ID"
+                },
+                "domain": {
+                  "type": "string",
+                  "enum": [
+                    "lifecycle",
+                    "state_consistency",
+                    "data_loss"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "confirmed_defect",
+                    "pending_risk"
+                  ]
+                },
+                "path": {
+                  "type": "string",
+                  "description": "Target in the assigned group"
+                },
+                "existing_code": {
+                  "type": "string",
+                  "description": "Consecutive new-side source including at least one added line"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Concrete issue"
+                },
+                "trigger": {
+                  "type": "string",
+                  "description": "Reachable trigger"
+                },
+                "expected": {
+                  "type": "string",
+                  "description": "Expected behavior"
+                },
+                "actual": {
+                  "type": "string",
+                  "description": "Actual behavior"
+                },
+                "impact": {
+                  "type": "string",
+                  "description": "User impact"
+                },
+                "rule_basis": {
+                  "type": "string",
+                  "description": "Correctness rule or requirement reference"
+                },
+                "countercheck": {
+                  "type": "string",
+                  "description": "Investigated counterexample or safeguard"
+                },
+                "next_check": {
+                  "type": "string",
+                  "description": "Verification needed for a pending risk"
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "critical",
+                    "high",
+                    "medium",
+                    "low"
+                  ]
+                },
+                "evidence": {
+                  "type": "array",
+                  "maxItems": 16,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "Repository-relative evidence path"
+                      },
+                      "side": {
+                        "type": "string",
+                        "enum": [
+                          "old",
+                          "new"
+                        ]
+                      },
+                      "snippet": {
+                        "type": "string",
+                        "description": "Exact source excerpt"
+                      },
+                      "start_line": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "end_line": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "explanation": {
+                        "type": "string",
+                        "description": "What the source proves"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "side",
+                      "explanation"
+                    ]
+                  }
+                },
+                "missing_evidence": {
+                  "type": "array",
+                  "maxItems": 16,
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "related_patterns": {
+                  "type": "array",
+                  "maxItems": 16,
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "pattern_id",
+                "domain",
+                "status",
+                "path",
+                "existing_code",
+                "title",
+                "trigger",
+                "impact",
+                "severity"
+              ]
+            }
+          },
+          "retractions": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "finding_id": {
+                  "type": "string",
+                  "description": "ID from an earlier accepted assessment in this domain"
+                },
+                "reason": {
+                  "type": "string",
+                  "description": "Specific counterexample disproving finding"
+                },
+                "evidence": {
+                  "type": "array",
+                  "maxItems": 16,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "Repository-relative evidence path"
+                      },
+                      "side": {
+                        "type": "string",
+                        "enum": [
+                          "old",
+                          "new"
+                        ]
+                      },
+                      "snippet": {
+                        "type": "string",
+                        "description": "Exact source excerpt"
+                      },
+                      "start_line": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "end_line": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "explanation": {
+                        "type": "string",
+                        "description": "What the source proves"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "side",
+                      "explanation"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "finding_id",
+                "reason",
+                "evidence"
+              ]
+            }
+          }
+        },
+        "required": [
+          "domain",
+          "disposition",
+          "rationale"
+        ]
+      }
+    }
   }
 ]

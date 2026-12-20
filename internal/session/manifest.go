@@ -277,6 +277,7 @@ type ManifestInput struct {
 // ManifestExecution records how the run was executed. Only non-secret values
 // and hashes are stored here — never tokens, endpoints or raw config.
 type ManifestExecution struct {
+	AndroidReviewVersion  string `json:"android_review_version,omitempty"`
 	OCRVersion            string `json:"ocr_version,omitempty"`
 	Provider              string `json:"provider,omitempty"`
 	Model                 string `json:"model,omitempty"`

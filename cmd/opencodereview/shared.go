@@ -903,6 +903,12 @@ func emitRunResult(
 ) error {
 	outputFormat = strings.ToLower(strings.TrimSpace(outputFormat))
 	comments = diff.ResolveLineNumbers(comments, ag.Diffs())
+	var android *model.AndroidReviewReport
+	if p, ok := ag.(interface {
+		AndroidReport([]model.LlmComment) ([]model.LlmComment, *model.AndroidReviewReport)
+	}); ok {
+		comments, android = p.AndroidReport(comments)
+	}
 
 	duration := reviewDuration(ag, startTime)
 	telemetry.RecordReviewDuration(ctx, duration)
@@ -918,7 +924,7 @@ func emitRunResult(
 	// share the same suppression of trace summaries and early stdout restore.
 	machineReadable := isMachineReadable(outputFormat)
 
-	if machineReadable && manifest == nil && len(comments) == 0 && ag.FilesReviewed() == 0 && analysis == nil {
+	if machineReadable && manifest == nil && len(comments) == 0 && ag.FilesReviewed() == 0 && analysis == nil && android == nil {
 		if outputFormat == "json" {
 			return outputJSONNoFiles(traceID, llmIdentity, out)
 		}
@@ -958,12 +964,15 @@ func emitRunResult(
 		if p, ok := ag.(interface{ FileGroups() []agent.FileGroupInfo }); ok {
 			groups = p.FileGroups()
 		}
-		return outputJSONWithWarnings(comments, ag.Warnings(), ag.FilesReviewed(),
+		return outputJSONWithAndroid(comments, ag.Warnings(), ag.FilesReviewed(),
 			ag.TotalInputTokens(), ag.TotalOutputTokens(), ag.TotalTokensUsed(),
 			ag.TotalCacheReadTokens(), ag.TotalCacheWriteTokens(), duration,
-			ag.ProjectSummary(), ag.ToolCalls(), ag.ToolFailures(), traceID, resumeInfo, ag.SessionID(), manifest, ag.BudgetExceeded(), llmIdentity, out, retryReport, groups, analysis)
+			ag.ProjectSummary(), ag.ToolCalls(), ag.ToolFailures(), traceID, resumeInfo, ag.SessionID(), manifest, ag.BudgetExceeded(), llmIdentity, out, retryReport, groups, android, analysis)
 	}
-	outputTextWithWarnings(comments, ag.Warnings(), manifest, out)
+	outputTextWithWarnings(comments, ag.Warnings(), manifest, out, android)
+	if android != nil {
+		outputAndroidText(out, android)
+	}
 	// Between the comments/warnings block and the project summary: the report is
 	// run-level diagnostics about how the comments were obtained, so it reads
 	// after them but must not separate the summary from the end of output.

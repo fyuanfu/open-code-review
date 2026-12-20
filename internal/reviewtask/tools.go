@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/alibaba/open-code-review/internal/androidreview"
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/model"
@@ -35,7 +36,7 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		}
 		rawState, hasState := args["state"]
 		if !hasState {
-			return tool.Complete()
+			return r.completeTask(taskKey)
 		}
 		state, ok := rawState.(string)
 		if !ok {
@@ -43,7 +44,7 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		}
 		switch state {
 		case "DONE":
-			return tool.Complete()
+			return r.completeTask(taskKey)
 		case "FAILED":
 			return tool.Fail("task_done reported FAILED")
 		default:
@@ -51,6 +52,9 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 		}
 	}
 
+	if t == tool.SubmitAndroidAssessment {
+		return r.handleAndroidAssessment(ctx, taskKey, call, rec)
+	}
 	toolName := call.Function.Name
 	p, found := r.deps.Tools.Get(toolName)
 	if !found {
@@ -108,62 +112,7 @@ func (r *Runner) executeToolCall(ctx context.Context, taskKey string, call llm.T
 			}
 		}
 
-		resolveAndCollect := func(rctx context.Context) {
-			for i := range comments {
-				cm := &comments[i]
-				var d *model.Diff
-				if r.deps.DiffLookup != nil {
-					d = r.deps.DiffLookup(cm.Path)
-				}
-				// Resolution order: the comment's own file, then a cross-file
-				// search, then the LLM. The cross-file search precedes the LLM
-				// because it needs the Agent's original ExistingCode, which the
-				// LLM step overwrites; and it runs even when d is nil, since a
-				// comment filed against a path this run holds no diff for is
-				// exactly the case that search can still place.
-				located := d != nil && diff.ResolveComment(cm, d)
-				if !located && r.deps.AllDiffs != nil {
-					from := cm.Path
-					if to, ok := diff.RelocateAcrossFiles(cm, r.deps.AllDiffs()); ok {
-						located = true
-						r.RecordWarning("comment_refiled", to, fmt.Sprintf(
-							"comment filed against %s describes code in %s; re-filed", from, to))
-					}
-				}
-				if d != nil {
-					if !located && r.deps.Template.ReLocationTask != nil {
-						// rlStart stays ahead of prompt construction, which is
-						// where it sat when ReLocateComment built the messages
-						// itself — moving it would silently change what
-						// TaskRecord.Duration measures.
-						rlStart := time.Now()
-						msgs := diff.BuildReLocationMessages(cm, d, r.deps.Template.ReLocationTask)
-						if len(msgs) > 0 {
-							fs := r.deps.Session.GetOrCreateFileSession(cm.Path)
-							rlRec := fs.AppendTaskRecord(session.ReLocationTask, msgs)
-							// FilePath is cm.Path so it cannot drift from the file
-							// session opened above — that join is what the report
-							// needs. Reading it from the comment rather than from
-							// taskKey is what makes this correct for a grouped
-							// review: taskKey is only the comment's fallback path,
-							// so a group of several files resolves each of its
-							// comments under the file the comment names.
-							rlCtx := llm.ContextWithSessionKey(rctx,
-								llm.SessionTaskKey(r.deps.Session.SessionID, string(session.ReLocationTask), cm.Path))
-							reqCtx := r.RequestContext(rlCtx, cm.Path, session.ReLocationTask, rlRec.RequestNo)
-							_, resp := diff.ReLocateComment(reqCtx, cm, d, r.deps.LLMClient, msgs, r.deps.Model, r.deps.Template.CompletionTokenLimit())
-							if resp != nil {
-								rlRec.SetResponse(resp, time.Since(rlStart))
-								r.RecordUsage(resp.Usage)
-							} else {
-								rlRec.SetError(fmt.Errorf("re-location LLM call failed"), time.Since(rlStart))
-							}
-						}
-					}
-				}
-				r.deps.CommentCollector.Add(*cm)
-			}
-		}
+		resolveAndCollect := func(rctx context.Context) { r.processReviewComments(rctx, comments) }
 
 		if r.deps.CommentWorkerPool != nil {
 			if rec != nil {
@@ -249,4 +198,76 @@ func parseToolArgs(raw string) (map[string]any, error) {
 		args = make(map[string]any)
 	}
 	return args, nil
+}
+
+func (r *Runner) processReviewComments(rctx context.Context, comments []model.LlmComment) {
+	for i := range comments {
+		cm := &comments[i]
+		if cm.Android != nil {
+			lookup := r.deps.AndroidDiffLookup
+			if lookup == nil {
+				lookup = r.deps.DiffLookup
+			}
+			if lookup != nil {
+				if d := lookup(cm.Path); d != nil && d.NewPath == cm.Path {
+					if start, end, err := androidreview.LocateChangedAnchor(*d, cm.ExistingCode); err == nil {
+						cm.StartLine, cm.EndLine = start, end
+					}
+				}
+			}
+			r.deps.CommentCollector.Add(*cm)
+			continue
+		}
+		var d *model.Diff
+		if r.deps.DiffLookup != nil {
+			d = r.deps.DiffLookup(cm.Path)
+		}
+		// Resolution order: the comment's own file, then a cross-file
+		// search, then the LLM. The cross-file search precedes the LLM
+		// because it needs the Agent's original ExistingCode, which the
+		// LLM step overwrites; and it runs even when d is nil, since a
+		// comment filed against a path this run holds no diff for is
+		// exactly the case that search can still place.
+		located := d != nil && diff.ResolveComment(cm, d)
+		if !located && r.deps.AllDiffs != nil {
+			from := cm.Path
+			if to, ok := diff.RelocateAcrossFiles(cm, r.deps.AllDiffs()); ok {
+				located = true
+				r.RecordWarning("comment_refiled", to, fmt.Sprintf(
+					"comment filed against %s describes code in %s; re-filed", from, to))
+			}
+		}
+		if d != nil {
+			if !located && r.deps.Template.ReLocationTask != nil {
+				// rlStart stays ahead of prompt construction, which is
+				// where it sat when ReLocateComment built the messages
+				// itself — moving it would silently change what
+				// TaskRecord.Duration measures.
+				rlStart := time.Now()
+				msgs := diff.BuildReLocationMessages(cm, d, r.deps.Template.ReLocationTask)
+				if len(msgs) > 0 {
+					fs := r.deps.Session.GetOrCreateFileSession(cm.Path)
+					rlRec := fs.AppendTaskRecord(session.ReLocationTask, msgs)
+					// FilePath is cm.Path so it cannot drift from the file
+					// session opened above — that join is what the report
+					// needs. Reading it from the comment rather than from
+					// taskKey is what makes this correct for a grouped
+					// review: taskKey is only the comment's fallback path,
+					// so a group of several files resolves each of its
+					// comments under the file the comment names.
+					rlCtx := llm.ContextWithSessionKey(rctx,
+						llm.SessionTaskKey(r.deps.Session.SessionID, string(session.ReLocationTask), cm.Path))
+					reqCtx := r.RequestContext(rlCtx, cm.Path, session.ReLocationTask, rlRec.RequestNo)
+					_, resp := diff.ReLocateComment(reqCtx, cm, d, r.deps.LLMClient, msgs, r.deps.Model, r.deps.Template.CompletionTokenLimit())
+					if resp != nil {
+						rlRec.SetResponse(resp, time.Since(rlStart))
+						r.RecordUsage(resp.Usage)
+					} else {
+						rlRec.SetError(fmt.Errorf("re-location LLM call failed"), time.Since(rlStart))
+					}
+				}
+			}
+		}
+		r.deps.CommentCollector.Add(*cm)
+	}
 }

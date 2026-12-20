@@ -71,6 +71,25 @@ func ValidateAssessment(c Catalog, scope model.AndroidScope, a model.AndroidAsse
 	if !nonempty(a.Rationale) || !validText(a.Rationale, a.UnitID) {
 		return model.AndroidAssessment{}, fmt.Errorf("rationale required within text limit")
 	}
+	if len(a.Retractions) > MaxFindings {
+		return model.AndroidAssessment{}, fmt.Errorf("retraction count exceeds limit")
+	}
+	validatedRetractions := make([]model.AndroidRetraction, 0, len(a.Retractions))
+	seenRetractions := map[string]bool{}
+	for _, r := range a.Retractions {
+		if checker == nil || !nonempty(r.FindingID) || !nonempty(r.Reason) || !validText(r.FindingID, r.Reason) || len(r.Evidence) == 0 || len(r.Evidence) > MaxEvidence || seenRetractions[r.FindingID] {
+			return model.AndroidAssessment{}, fmt.Errorf("invalid retraction: finding ID, reason and source counterevidence required")
+		}
+		for _, e := range r.Evidence {
+			if err := validateEvidence(e, checker); err != nil {
+				return model.AndroidAssessment{}, err
+			}
+		}
+		r.Evidence = append([]model.AndroidEvidence(nil), r.Evidence...)
+		validatedRetractions = append(validatedRetractions, r)
+		seenRetractions[r.FindingID] = true
+	}
+	a.Retractions = validatedRetractions
 	switch a.Disposition {
 	case "not_applicable", "no_issue", "incomplete":
 		if len(a.Findings) != 0 {
@@ -132,11 +151,8 @@ func validateFinding(c Catalog, scope model.AndroidScope, domain model.AndroidDo
 		return model.AndroidFinding{}, fmt.Errorf("evidence or related pattern count exceeds limit")
 	}
 	for _, e := range f.Evidence {
-		if !safePath(e.Path) || (e.Side != "old" && e.Side != "new") || !nonempty(e.Explanation) || !validText(e.Explanation) || len(e.Snippet) > MaxSnippetBytes || (!nonempty(e.Snippet) && e.StartLine < 1) || e.StartLine < 0 || e.EndLine < 0 || (e.EndLine > 0 && e.EndLine < e.StartLine) {
-			return model.AndroidFinding{}, fmt.Errorf("invalid evidence reference")
-		}
-		if err := checker.CheckEvidence(e); err != nil {
-			return model.AndroidFinding{}, fmt.Errorf("invalid evidence: %w", err)
+		if err := validateEvidence(e, checker); err != nil {
+			return model.AndroidFinding{}, err
 		}
 	}
 	for _, id := range f.RelatedPatterns {
@@ -174,4 +190,14 @@ func validateFinding(c Catalog, scope model.AndroidScope, domain model.AndroidDo
 	}
 	f.ID = FindingID(f)
 	return f, nil
+}
+
+func validateEvidence(e model.AndroidEvidence, checker EvidenceChecker) error {
+	if !safePath(e.Path) || (e.Side != "old" && e.Side != "new") || !nonempty(e.Explanation) || !validText(e.Explanation) || len(e.Snippet) > MaxSnippetBytes || (!nonempty(e.Snippet) && e.StartLine < 1) || e.StartLine < 0 || e.EndLine < 0 || (e.EndLine > 0 && e.EndLine < e.StartLine) {
+		return fmt.Errorf("invalid evidence reference")
+	}
+	if err := checker.CheckEvidence(e); err != nil {
+		return fmt.Errorf("invalid evidence: %w", err)
+	}
+	return nil
 }

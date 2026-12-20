@@ -109,8 +109,18 @@ func snapshotOmissionMessages(manifest *session.RunManifest) []string {
 	return messages
 }
 
-func outputTextWithWarnings(comments []model.LlmComment, warnings []agent.AgentWarning, manifest *session.RunManifest, out io.Writer) {
-	if manifest != nil {
+func outputTextWithWarnings(comments []model.LlmComment, warnings []agent.AgentWarning, manifest *session.RunManifest, out io.Writer, specialist ...*model.AndroidReviewReport) {
+	if len(specialist) > 0 && specialist[0] != nil && (specialist[0].Status == "partial" || specialist[0].Counts.PendingRisks > 0) {
+		fmt.Fprintf(out, "%d review comment(s). Android review has incomplete coverage or pending risks; see the specialist report below.\n", len(comments))
+		if manifest != nil {
+			for _, message := range snapshotOmissionMessages(manifest) {
+				fmt.Fprintln(out, sanitizeTerminal(message))
+			}
+		}
+		for _, c := range comments {
+			renderComment(c, out)
+		}
+	} else if manifest != nil {
 		fmt.Fprintln(out, manifestMessage(manifest, len(comments)))
 		for _, message := range snapshotOmissionMessages(manifest) {
 			fmt.Fprintln(out, sanitizeTerminal(message))
@@ -365,24 +375,25 @@ type jsonLLMIdentity struct {
 }
 
 type jsonOutput struct {
-	SchemaVersion  string                `json:"schema_version,omitempty"`
-	ReviewStatus   string                `json:"review_status,omitempty"`
-	Analysis       *string               `json:"analysis,omitempty"`
-	AnalysisRaw    *string               `json:"analysis_raw,omitempty"`
-	AnalysisMeta   *workflow.Report      `json:"analysis_meta,omitempty"`
-	Status         string                `json:"status"`
-	LLM            *jsonLLMIdentity      `json:"llm,omitempty"`
-	TraceID        string                `json:"trace_id,omitempty"`
-	Message        string                `json:"message,omitempty"`
-	Summary        *jsonSummary          `json:"summary,omitempty"`
-	ToolCalls      *jsonToolCalls        `json:"tool_calls"`
-	Comments       []model.LlmComment    `json:"comments"`
-	Groups         []agent.FileGroupInfo `json:"groups,omitempty"`
-	Warnings       []agent.AgentWarning  `json:"warnings,omitempty"`
-	ProjectSummary string                `json:"project_summary,omitempty"`
-	Resume         *agent.ResumeInfo     `json:"resume,omitempty"`
-	SessionID      string                `json:"session_id,omitempty"`
-	Manifest       *session.RunManifest  `json:"manifest,omitempty"`
+	AndroidReview  *model.AndroidReviewReport `json:"android_review,omitempty"`
+	SchemaVersion  string                     `json:"schema_version,omitempty"`
+	ReviewStatus   string                     `json:"review_status,omitempty"`
+	Analysis       *string                    `json:"analysis,omitempty"`
+	AnalysisRaw    *string                    `json:"analysis_raw,omitempty"`
+	AnalysisMeta   *workflow.Report           `json:"analysis_meta,omitempty"`
+	Status         string                     `json:"status"`
+	LLM            *jsonLLMIdentity           `json:"llm,omitempty"`
+	TraceID        string                     `json:"trace_id,omitempty"`
+	Message        string                     `json:"message,omitempty"`
+	Summary        *jsonSummary               `json:"summary,omitempty"`
+	ToolCalls      *jsonToolCalls             `json:"tool_calls"`
+	Comments       []model.LlmComment         `json:"comments"`
+	Groups         []agent.FileGroupInfo      `json:"groups,omitempty"`
+	Warnings       []agent.AgentWarning       `json:"warnings,omitempty"`
+	ProjectSummary string                     `json:"project_summary,omitempty"`
+	Resume         *agent.ResumeInfo          `json:"resume,omitempty"`
+	SessionID      string                     `json:"session_id,omitempty"`
+	Manifest       *session.RunManifest       `json:"manifest,omitempty"`
 	// Omit the report to keep JSON byte-identical for runs without retries.
 	RetryReport *llm.RetryReport `json:"retry_report,omitempty"`
 }
@@ -407,12 +418,22 @@ func outputJSONWithWarnings(comments []model.LlmComment, warnings []agent.AgentW
 	traceID string, resumeInfo *agent.ResumeInfo, sessionID string,
 	manifest *session.RunManifest, budgetExceeded bool, llmIdentity *jsonLLMIdentity, out io.Writer,
 	retryReport *llm.RetryReport, groups []agent.FileGroupInfo, analysis ...*analysisOutput) error {
+	return outputJSONWithAndroid(comments, warnings, filesReviewed, inputTokens, outputTokens, totalTokens, cacheReadTokens, cacheWriteTokens, duration, projectSummary, toolCalls, toolFailures, traceID, resumeInfo, sessionID, manifest, budgetExceeded, llmIdentity, out, retryReport, groups, nil, analysis...)
+}
+
+func outputJSONWithAndroid(comments []model.LlmComment, warnings []agent.AgentWarning,
+	filesReviewed, inputTokens, outputTokens, totalTokens, cacheReadTokens, cacheWriteTokens int64,
+	duration time.Duration, projectSummary string, toolCalls map[string]int64, toolFailures []llmloop.ToolFailureDetail,
+	traceID string, resumeInfo *agent.ResumeInfo, sessionID string,
+	manifest *session.RunManifest, budgetExceeded bool, llmIdentity *jsonLLMIdentity, out io.Writer,
+	retryReport *llm.RetryReport, groups []agent.FileGroupInfo, android *model.AndroidReviewReport, analysis ...*analysisOutput) error {
 	publishedWarnings := warningsForOutput(warnings, manifest)
 	payload := jsonOutput{
-		Status:   "success",
-		LLM:      llmIdentity,
-		TraceID:  traceID,
-		Comments: comments,
+		AndroidReview: android,
+		Status:        "success",
+		LLM:           llmIdentity,
+		TraceID:       traceID,
+		Comments:      comments,
 		Summary: &jsonSummary{
 			FilesReviewed:    filesReviewed,
 			Comments:         int64(len(comments)),
@@ -473,6 +494,11 @@ func outputJSONWithWarnings(comments []model.LlmComment, warnings []agent.AgentW
 			payload.Status = combined.ReviewStatus
 			payload.Message = "Review failed before a manifest was available."
 		}
+	}
+	if android != nil && android.Status == "partial" {
+		payload.Message = "Android review incomplete; see android_review coverage and limitations."
+	} else if android != nil && android.Counts.PendingRisks > 0 && len(comments) == 0 {
+		payload.Message = "No confirmed comments; Android risks remain to be verified."
 	}
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
@@ -892,5 +918,29 @@ func statusBadge(status string) string {
 		return colorize("\033[34m", "[S]")
 	default:
 		return "[?]"
+	}
+}
+
+func outputAndroidText(out io.Writer, report *model.AndroidReviewReport) {
+	fmt.Fprintf(out, "\nAndroid risk review (%s, %s)\n", report.CatalogVersion, report.Status)
+	fmt.Fprintf(out, "Confirmed defects: %d; pending risks: %d; filtered out: %d\n", report.Counts.ConfirmedDefects, report.Counts.PendingRisks, report.Counts.FilteredOut)
+	if report.Counts.TotalDomains == 0 {
+		fmt.Fprintln(out, "Domain coverage: N/A (no selected files)")
+	} else {
+		fmt.Fprintf(out, "Domain coverage: %d/%d\n", report.Counts.CompletedDomains, report.Counts.TotalDomains)
+	}
+	for _, u := range report.Units {
+		for _, d := range u.Domains {
+			fmt.Fprintf(out, "  %s / %s: %s - %s\n", sanitizeTerminal(u.Scope.UnitID), sanitizeTerminal(string(d.Domain)), sanitizeTerminal(d.Disposition), sanitizeTerminal(d.Rationale))
+		}
+	}
+	for _, risk := range report.PendingRisks {
+		fmt.Fprintf(out, "\nPending risk [%s] %s (%s)\nPath: %s\nTrigger: %s\nImpact: %s\nMissing evidence: %s\nNext check: %s\n", sanitizeTerminal(risk.PatternID), sanitizeTerminal(risk.Title), sanitizeTerminal(risk.Severity), sanitizeTerminal(risk.Path), sanitizeTerminal(risk.Trigger), sanitizeTerminal(risk.Impact), sanitizeTerminal(strings.Join(risk.MissingEvidence, ", ")), sanitizeTerminal(risk.NextCheck))
+	}
+	for _, retraction := range report.Retractions {
+		fmt.Fprintf(out, "Retracted finding %s: %s\n", sanitizeTerminal(retraction.FindingID), sanitizeTerminal(retraction.Reason))
+	}
+	for _, limitation := range report.Limitations {
+		fmt.Fprintf(out, "Limitation: %s\n", sanitizeTerminal(limitation))
 	}
 }

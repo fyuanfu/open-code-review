@@ -456,3 +456,39 @@ func TestScanMaxToolsFlagUsageUsesSubtask(t *testing.T) {
 		}
 	}
 }
+
+func TestAndroidReviewFlags(t *testing.T) {
+	normal, err := parseReviewFlags(nil)
+	if err != nil || normal.androidReview {
+		t.Fatalf("default: %+v %v", normal, err)
+	}
+	for _, args := range [][]string{{"--android-review"}, {"--android-review", "--format", "json"}, {"--android-review", "--preview"}, {"--android-review", "--analysis"}} {
+		options, err := parseReviewFlags(args)
+		if err != nil || !options.androidReview {
+			t.Fatalf("%v: %+v %v", args, options, err)
+		}
+	}
+	for _, args := range [][]string{{"--android-review", "--resume", "id"}, {"--android-review", "--format", "sarif"}} {
+		if _, err := parseReviewFlags(args); err == nil {
+			t.Fatalf("accepted %v", args)
+		}
+	}
+}
+
+func TestAndroidReviewPreviewNoModel(t *testing.T) {
+	freshOCRHome(t)
+	t.Setenv("OCR_LLM_URL", "")
+	t.Setenv("OCR_LLM_TOKEN", "")
+	t.Setenv("OCR_LLM_MODEL", "")
+	repo := initTestGitRepo(t)
+	gitCommitFile(t, repo, "Note.kt", "fun update() {}\n", "add note")
+	out := captureStdout(t, func() {
+		if err := runReview([]string{"--repo", repo, "--commit", "HEAD", "--android-review", "--preview", "--format", "json"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	got := decodeSinglePreviewJSON(t, out)
+	if got.ReviewableCount != 1 || got.Entries[0].Path != "Note.kt" {
+		t.Fatalf("%s", out)
+	}
+}

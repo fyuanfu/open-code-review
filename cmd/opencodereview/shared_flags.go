@@ -142,6 +142,9 @@ func validateReviewOptions(opts *reviewOptions) error {
 		return err
 	}
 	opts.outputFormat = normalizedFormat
+	if opts.androidReview && (opts.resume != "" || opts.outputFormat == "sarif") {
+		return fmt.Errorf("--android-review does not support --resume or --format sarif")
+	}
 	if err := validateAnalysisOptions(*opts); err != nil {
 		return err
 	}
@@ -224,6 +227,7 @@ func registerReviewFlags(cmd *cobra.Command, opts *reviewOptions) {
 	addModelFlag(cmd, &opts.model)
 	cmd.Flags().StringVar(&opts.effort, "effort", "", "review effort preset: low | medium | high (\"\" = configured or default medium)")
 	cmd.RegisterFlagCompletionFunc("effort", completeEnum(template.EffortNames()...))
+	cmd.Flags().BoolVar(&opts.androidReview, "android-review", false, "enhance review with Android lifecycle, state consistency and data loss risk analysis")
 	cmd.Flags().BoolVar(&opts.noFilter, "no-filter", false, "keep all review comments without LLM post-filtering")
 	cmd.Flags().IntVar(&opts.analysisMaxTokensBudget, "analysis-max-tokens-budget", 0, "cap total input and output tokens for Analysis only (0 = unlimited)")
 	cmd.Flags().BoolVar(&opts.analysis, "analysis", false, "include Behavior, Impact, and maintainer decisions (workspace snapshot, commit, or range; text/json); incomplete Analysis warns without changing the Review exit status")

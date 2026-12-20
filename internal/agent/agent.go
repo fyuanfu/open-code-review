@@ -22,8 +22,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/alibaba/open-code-review/internal/androidreview"
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/template"
+	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
 	"github.com/alibaba/open-code-review/internal/diff"
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 	"github.com/alibaba/open-code-review/internal/llm"
@@ -53,7 +55,9 @@ func NewCommentWorkerPool(workerCount int) *CommentWorkerPool {
 
 // Args holds all dependencies and configuration needed to run a review session.
 type Args struct {
-	AnalysisEnabled bool
+	AndroidReview     bool
+	AndroidCodeAccess *tool.CodeAccess
+	AnalysisEnabled   bool
 	// RepoDir is the root of the git repository.
 	RepoDir string
 
@@ -182,16 +186,23 @@ type RuntimeConfig struct {
 
 // Agent coordinates diff-based review groups and delegates tool use to llmloop.Runner.
 type Agent struct {
-	args            Args
-	diffs           []model.Diff // parsed diffs
-	totalInsertions int64
-	totalDeletions  int64
-	currentDate     string
-	session         *session.SessionHistory
-	subtaskFailed   int64 // count of failed subtasks, accessed atomically
-	runner          *reviewtask.Runner
-	resumeInfo      *ResumeInfo
-	budgetExceeded  atomic.Bool // set when a token/tool-call budget gate stopped dispatch
+	androidStore       *androidreview.Store
+	androidCatalog     androidreview.Catalog
+	androidInitErr     error
+	androidScopes      map[string]model.AndroidScope
+	androidFingerprint string
+	androidScopeError  bool
+	androidLimitations []string
+	args               Args
+	diffs              []model.Diff // parsed diffs
+	totalInsertions    int64
+	totalDeletions     int64
+	currentDate        string
+	session            *session.SessionHistory
+	subtaskFailed      int64 // count of failed subtasks, accessed atomically
+	runner             *reviewtask.Runner
+	resumeInfo         *ResumeInfo
+	budgetExceeded     atomic.Bool // set when a token/tool-call budget gate stopped dispatch
 
 	fileGroups []FileGroup // semantic grouping result, stored for JSON output
 
@@ -235,21 +246,47 @@ func New(args Args) *Agent {
 		args:    args,
 		session: args.Session,
 	}
+	if args.AndroidReview {
+		a.androidCatalog, a.androidInitErr = androidreview.LoadCatalog()
+		if a.androidInitErr == nil {
+			a.androidStore = androidreview.NewStore(a.androidCatalog)
+			a.androidScopes = make(map[string]model.AndroidScope)
+			if args.Resume != nil {
+				a.androidInitErr = fmt.Errorf("Android review does not support resume")
+			}
+			entries, err := toolsconfig.LoadDefault()
+			if err == nil {
+				var defs []llm.ToolDef
+				defs, err = toolsconfig.Resolve(entries, []string{tool.SubmitAndroidAssessment.Name()})
+				if err == nil {
+					args.MainToolDefs = append(append([]llm.ToolDef(nil), args.MainToolDefs...), defs...)
+				}
+			}
+			if err != nil {
+				a.androidInitErr = err
+			}
+		}
+	}
+	a.args.MainToolDefs = args.MainToolDefs
 	a.initManifest()
 	// DiffLookup closure captures a so the runner can resolve per-file
 	// model.Diff records lazily (a.diffs is only populated by loadDiffs,
 	// after New returns).
 	a.runner = reviewtask.NewRunner(reviewtask.Deps{
-		LLMClient:         args.LLMClient,
-		Model:             args.Model,
-		Template:          args.Template,
-		Tools:             args.Tools,
-		MainToolDefs:      args.MainToolDefs,
-		CommentCollector:  args.CommentCollector,
-		CommentWorkerPool: args.CommentWorkerPool,
-		Session:           args.Session,
-		DiffLookup:        a.findDiff,
-		AllDiffs:          a.allDiffs,
+		LLMClient:              args.LLMClient,
+		AndroidStore:           a.androidStore,
+		AndroidScopeLookup:     a.androidScopeForKey,
+		AndroidEvidenceChecker: a.androidEvidenceChecker,
+		AndroidDiffLookup:      a.findAndroidDiff,
+		Model:                  args.Model,
+		Template:               args.Template,
+		Tools:                  args.Tools,
+		MainToolDefs:           args.MainToolDefs,
+		CommentCollector:       args.CommentCollector,
+		CommentWorkerPool:      args.CommentWorkerPool,
+		Session:                args.Session,
+		DiffLookup:             a.findDiff,
+		AllDiffs:               a.allDiffs,
 		// Non-nil only here: the same Runner serves scan, whose requests must
 		// stay out of the retry report. See newRequestMeta.
 		NewRequestMeta:  a.newRequestMeta,
@@ -292,7 +329,10 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 	var decisions []fileDecision
 	var kept []model.Diff
 	var counts selectionCounts
-	err := a.loadDiffs(parseCtx)
+	err := a.androidInitErr
+	if err == nil {
+		err = a.loadDiffs(parseCtx)
+	}
 	if err == nil {
 		decisions = a.selectFiles(a.diffs)
 		kept, counts = summarizeSelection(decisions)
@@ -345,6 +385,18 @@ func (a *Agent) Run(ctx context.Context) ([]model.LlmComment, error) {
 		a.recordWarning("manifest_error", "", err.Error())
 	}
 	a.diffs = kept
+	if a.androidStore != nil {
+		selected := make([]model.Diff, 0, len(kept))
+		for _, d := range kept {
+			if !d.IsDeleted {
+				selected = append(selected, d)
+			}
+		}
+		a.androidFingerprint = androidreview.Fingerprint(selected)
+		if counts.Selected < totalChanged {
+			a.androidLimitations = append(a.androidLimitations, fmt.Sprintf("%d changed file(s) not selected; exclusions and deleted files are not assessed", totalChanged-counts.Selected))
+		}
+	}
 
 	// One run-level skip signal, keyed on the selected set rather than on what
 	// the run keeps: deletions are retained for prompt context but never
@@ -705,6 +757,14 @@ func (a *Agent) dispatchSubtasks(ctx context.Context) ([]model.LlmComment, error
 		})
 	groups := groupResult.groups
 	a.fileGroups = groups
+	if a.androidStore != nil {
+		for _, g := range groups {
+			if _, err := a.registerAndroidScope(g); err != nil {
+				a.androidScopeError = true
+				return nil, fmt.Errorf("register Android scope: %w", err)
+			}
+		}
+	}
 	if groupResult.usage != nil {
 		a.runner.RecordUsage(groupResult.usage)
 	}
@@ -802,6 +862,18 @@ dispatchLoop:
 			}
 
 			completed, stop, err := a.executeGroupSubtask(groupCtx, g)
+			if a.androidStore != nil {
+				reason := ""
+				if err != nil {
+					reason = "group execution failed"
+				} else if !completed {
+					reason = "group did not complete its main task"
+				}
+				if groupCtx.Err() != nil {
+					reason = "group context cancelled or expired"
+				}
+				a.androidStore.MarkUnitCompleted(fileGroupKey(g.Diffs), completed && err == nil && groupCtx.Err() == nil, reason)
+			}
 			if err != nil {
 				atomic.AddInt64(&a.subtaskFailed, int64(len(g.Diffs)))
 				class, reason := classifyItemError(err)
@@ -1008,6 +1080,7 @@ func (a *Agent) initManifest() {
 		Model:                 a.args.Model,
 		ConfiguredConcurrency: a.args.MaxConcurrency,
 		MaxToolRequestTimes:   a.args.Template.MaxToolRequestTimes,
+		AndroidReviewVersion:  a.androidCatalog.Version,
 		RuleConfigSHA256:      a.ruleConfigSHA256(),
 		RuntimeConfigSHA256:   a.runtimeConfigSHA256(),
 	})
@@ -1431,7 +1504,7 @@ func (a *Agent) buildMainTaskMessages(rule, changeFiles, diffs, planResult, conf
 		}
 		messages = append(messages, llm.NewTextMessage(m.Role, replacer.Replace(content)))
 	}
-	return messages
+	return a.withAndroidGuidance(messages, true)
 }
 
 // Re-render after every split: both the merged rules and the other-file list
@@ -1885,7 +1958,7 @@ func (a *Agent) buildGroupPlanMessages(concatenatedDiffs, changeFiles, rule stri
 	for _, m := range pt.Messages {
 		messages = append(messages, llm.NewTextMessage(m.Role, replacer.Replace(m.Content)))
 	}
-	return messages
+	return a.withAndroidGuidance(messages, false)
 }
 
 // executeGroupPlanPhase runs the plan phase for a file group.

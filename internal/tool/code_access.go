@@ -6,6 +6,8 @@ package tool
 import (
 	"context"
 	"fmt"
+	"io"
+	"strings"
 
 	"github.com/alibaba/open-code-review/internal/gitcmd"
 )
@@ -63,4 +65,36 @@ func (access *CodeAccess) execute(ctx context.Context, args map[string]any, curr
 		return "", fmt.Errorf("%s%w", prefix, err)
 	}
 	return prefix + content, nil
+}
+
+// ReadEvidence reads a bounded source blob from the same sealed sides as the review tools.
+func (access *CodeAccess) ReadEvidence(ctx context.Context, side, path string) (string, error) {
+	if access == nil {
+		return "", fmt.Errorf("sealed source access unavailable")
+	}
+	var reader *FileReader
+	switch side {
+	case "new":
+		reader = &access.newReader
+	case "old":
+		reader = &access.oldReader
+	default:
+		return "", fmt.Errorf("invalid source side")
+	}
+	const limit = 4 * 1024 * 1024
+	var content strings.Builder
+	err := reader.read(ctx, path, func(source io.Reader) error {
+		n, err := io.Copy(&content, io.LimitReader(source, limit+1))
+		if err != nil {
+			return err
+		}
+		if n > limit {
+			return fmt.Errorf("evidence source exceeds size limit")
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return content.String(), nil
 }

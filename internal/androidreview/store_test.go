@@ -117,3 +117,37 @@ func TestStoreIsolationAndDeterminism(t *testing.T) {
 		t.Fatal("external mutation corrupted store")
 	}
 }
+
+func TestStoreExplicitRetraction(t *testing.T) {
+	c, err := LoadCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := fixtureScope()
+	s := NewStore(c)
+	if err := s.RegisterScope(scope); err != nil {
+		t.Fatal(err)
+	}
+	comments, err := s.Submit(scope, fixtureAssessment(), fixtureChecker{})
+	if err != nil || len(comments) != 1 {
+		t.Fatalf("%v %v", comments, err)
+	}
+	comments[0].StartLine, comments[0].EndLine = 1, 1
+	a := model.AndroidAssessment{UnitID: scope.UnitID, Domain: model.DomainDataLoss, Disposition: "no_issue", Rationale: "Recovery preserves the draft"}
+	if _, err := s.Submit(scope, a, fixtureChecker{}); err == nil {
+		t.Fatal("silent withdrawal accepted")
+	}
+	a.Retractions = []model.AndroidRetraction{{FindingID: comments[0].Android.ID, Reason: "Recovery preserves an independent draft", Evidence: []model.AndroidEvidence{{Path: "app/Repository.kt", Side: "new", Snippet: "backup()", Explanation: "draft recovery"}}}}
+	a.Retractions[0].Evidence[0].Snippet = "forged"
+	if _, err := s.Submit(scope, a, fixtureChecker{}); err == nil {
+		t.Fatal("forged counterevidence accepted")
+	}
+	a.Retractions[0].Evidence[0].Snippet = "backup()"
+	if _, err := s.Submit(scope, a, fixtureChecker{}); err != nil {
+		t.Fatal(err)
+	}
+	passed, r := s.Report(comments, nil)
+	if len(passed) != 0 || r.Counts.ConfirmedDefects != 0 || len(r.Retractions) != 1 || r.Retractions[0].FindingID != comments[0].Android.ID {
+		t.Fatalf("%+v %+v", passed, r)
+	}
+}

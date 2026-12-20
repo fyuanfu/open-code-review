@@ -5,6 +5,7 @@ package reviewtask
 
 import (
 	"context"
+	"github.com/alibaba/open-code-review/internal/androidreview"
 	"github.com/alibaba/open-code-review/internal/config/template"
 	"github.com/alibaba/open-code-review/internal/llm"
 	"github.com/alibaba/open-code-review/internal/llmloop"
@@ -14,14 +15,18 @@ import (
 )
 
 type Deps struct {
-	LLMClient         llm.LLMClient
-	Model             string
-	Template          template.Template
-	Tools             *tool.Registry
-	MainToolDefs      []llm.ToolDef
-	CommentCollector  *tool.CommentCollector
-	CommentWorkerPool *CommentWorkerPool
-	Session           *session.SessionHistory
+	AndroidStore           *androidreview.Store
+	AndroidDiffLookup      func(string) *model.Diff
+	AndroidScopeLookup     func(string) (model.AndroidScope, bool)
+	AndroidEvidenceChecker func(context.Context, model.AndroidScope) androidreview.EvidenceChecker
+	LLMClient              llm.LLMClient
+	Model                  string
+	Template               template.Template
+	Tools                  *tool.Registry
+	MainToolDefs           []llm.ToolDef
+	CommentCollector       *tool.CommentCollector
+	CommentWorkerPool      *CommentWorkerPool
+	Session                *session.SessionHistory
 	// DiffLookup is consulted by the code_comment tool path to resolve
 	// line numbers against the file's diff (or against full file content
 	// in scan mode — scan adapters return a synthetic Diff whose
@@ -73,6 +78,13 @@ func NewRunner(deps Deps) *Runner {
 	for _, message := range deps.Template.MemoryCompressionTask.Messages {
 		messages = append(messages, llmloop.MessageTemplate{Role: message.Role, Content: message.Content})
 	}
+	graceMessage := "Your review budget is exhausted. This is your FINAL round. You may ONLY:\n" +
+		"- Call code_comment to submit any findings you have identified but not yet reported.\n" +
+		"- Call task_done if you have nothing more to report.\n" +
+		"No other tools are available. Do not attempt further analysis."
+	if deps.AndroidStore != nil {
+		graceMessage = "Your review budget is exhausted. This is your FINAL round. You may submit already investigated findings through code_comment (general) or submit_android_assessment (Android), or call task_done. Do not invent assessments for uninvestigated domains. No other tools are available."
+	}
 	runner.Runner = llmloop.NewRunner(llmloop.Deps{
 		LLMClient:       deps.LLMClient,
 		Model:           deps.Model,
@@ -106,10 +118,7 @@ func NewRunner(deps Deps) *Runner {
 		Grace: llmloop.GracePolicy{
 			Tools: graceRoundToolDefs(deps.MainToolDefs),
 			Messages: []llm.Message{llm.NewTextMessage("user",
-				"Your review budget is exhausted. This is your FINAL round. You may ONLY:\n"+
-					"- Call code_comment to submit any findings you have identified but not yet reported.\n"+
-					"- Call task_done if you have nothing more to report.\n"+
-					"No other tools are available. Do not attempt further analysis.")},
+				graceMessage)},
 		},
 	})
 	return runner
@@ -157,9 +166,9 @@ func (r *Runner) recordGraceRoundLimit(taskKey string, stop llmloop.MainLoopStop
 // graceRoundToolDefs returns the subset of tool definitions containing only
 // code_comment and task_done.
 func graceRoundToolDefs(defs []llm.ToolDef) []llm.ToolDef {
-	out := make([]llm.ToolDef, 0, 2)
+	out := make([]llm.ToolDef, 0, 3)
 	for _, d := range defs {
-		if d.Function.Name == "code_comment" || d.Function.Name == "task_done" {
+		if d.Function.Name == "code_comment" || d.Function.Name == "task_done" || d.Function.Name == tool.SubmitAndroidAssessment.Name() {
 			out = append(out, d)
 		}
 	}

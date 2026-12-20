@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/alibaba/open-code-review/internal/agent"
+	"github.com/alibaba/open-code-review/internal/androidreview"
 	"github.com/alibaba/open-code-review/internal/config/rules"
 	"github.com/alibaba/open-code-review/internal/config/toolsconfig"
 	"github.com/alibaba/open-code-review/internal/diff"
@@ -31,6 +32,7 @@ import (
 )
 
 type reviewOptions struct {
+	androidReview           bool
 	rulePath                string
 	repoDir                 string
 	from                    string
@@ -126,6 +128,14 @@ func init() {
 }
 
 func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error) {
+	if opts.androidReview {
+		if opts.outputFormat == "sarif" || opts.resume != "" {
+			return fmt.Errorf("Android review does not support SARIF or resume")
+		}
+		if _, err := androidreview.LoadCatalog(); err != nil {
+			return err
+		}
+	}
 	out, closeOut, err := resolveOutputWriter(opts.outputPath, opts.outputFormat)
 	if err != nil {
 		return err
@@ -251,6 +261,8 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 
 	ag := agent.New(agent.Args{
 		AnalysisEnabled:       opts.analysis,
+		AndroidReview:         opts.androidReview,
+		AndroidCodeAccess:     codeTools.access,
 		RepoDir:               cc.RepoDir,
 		From:                  opts.from,
 		To:                    opts.to,
@@ -337,6 +349,9 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	}
 
 	resultErr := reviewResultError(runErr, manifest)
+	if _, report := ag.AndroidReport(diff.ResolveLineNumbers(comments, ag.Diffs())); report != nil && report.Status == "partial" {
+		resultErr = errors.Join(resultErr, fmt.Errorf("Android review incomplete: %d of %d domain assessments completed", report.Counts.CompletedDomains, report.Counts.TotalDomains))
+	}
 	if opts.analysis && resultErr == nil {
 		resultErr = ctx.Err()
 	}
@@ -349,7 +364,7 @@ func executeReviewContext(ctx context.Context, opts reviewOptions) (retErr error
 	// session delivery failed. Emit it first, then return the independent process
 	// error so JSON consumers retain the complete coverage diagnosis.
 	var emitErr error
-	emitted := manifest != nil || runErr == nil || opts.analysis
+	emitted := manifest != nil || runErr == nil || opts.analysis || opts.androidReview
 	if emitted {
 		emitErr = emitRunResult(runCtx, resultProvider, comments, startTime, opts.outputFormat, opts.audience, q, llmIdentity, out, retryReport)
 		if emitErr != nil {
@@ -456,6 +471,9 @@ func loadReviewResumeState(repoDir string, opts reviewOptions) (*session.ResumeS
 	state, err := session.LoadReviewResumeState(repoDir, opts.resume)
 	if err != nil {
 		return nil, fmt.Errorf("load resume session: %w (run 'ocr session list' to see available sessions)", err)
+	}
+	if state.Manifest != nil && state.Manifest.Execution.AndroidReviewVersion != "" {
+		return nil, fmt.Errorf("Android review sessions cannot be resumed")
 	}
 	if err := state.ValidateOptions(current); err != nil {
 		return nil, fmt.Errorf("%w (run 'ocr session list' to see available sessions)", err)
