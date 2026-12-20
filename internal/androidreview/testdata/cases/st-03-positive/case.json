@@ -1,0 +1,19 @@
+{
+  "id": "st-03-positive",
+  "origin": "synthetic",
+  "domain": "state_consistency",
+  "pattern_id": "ST-03",
+  "base_path": "before",
+  "head_path": "after",
+  "expected_status": "confirmed_defect",
+  "finding_id": "st-03-positive-defect",
+  "background": "A note may show Saved only when the repository confirms commit. Whitespace normalization on save is permitted.",
+  "trigger": "Repository returns false on save.",
+  "expected_behavior": "Saved state remains false.",
+  "root_cause": "UI sets saved before checking returned result.",
+  "evidence_paths": [
+    "app/src/main/java/example/notes/Editor.kt",
+    "app/src/main/java/example/notes/NoteRepository.kt"
+  ],
+  "negative_reason": null
+}

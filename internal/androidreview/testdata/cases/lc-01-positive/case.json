@@ -1,0 +1,18 @@
+{
+  "id": "lc-01-positive",
+  "origin": "synthetic",
+  "domain": "lifecycle",
+  "pattern_id": "LC-01",
+  "base_path": "before",
+  "head_path": "after",
+  "expected_status": "confirmed_defect",
+  "finding_id": "lc-01-positive-defect",
+  "background": "Preview text may arrive after leaving the note screen.",
+  "trigger": "Open note, then destroy its view before preview response.",
+  "expected_behavior": "No updates to destroyed view.",
+  "root_cause": "New callback captures the old binding, bypasses the null check.",
+  "evidence_paths": [
+    "app/src/main/java/example/notes/Editor.kt"
+  ],
+  "negative_reason": null
+}

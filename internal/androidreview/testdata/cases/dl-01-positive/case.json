@@ -1,0 +1,18 @@
+{
+  "id": "dl-01-positive",
+  "origin": "synthetic",
+  "domain": "data_loss",
+  "pattern_id": "DL-01",
+  "base_path": "before",
+  "head_path": "after",
+  "expected_status": "confirmed_defect",
+  "finding_id": "dl-01-positive-defect",
+  "background": "Preserve unsaved editor text if storage fails. Clear editor only on successful save.",
+  "trigger": "Enter note and save when repository throws IOException.",
+  "expected_behavior": "Editor preserves original text.",
+  "root_cause": "Finally clears content even on exception.",
+  "evidence_paths": [
+    "app/src/main/java/example/notes/Editor.kt"
+  ],
+  "negative_reason": null
+}

@@ -1,0 +1,19 @@
+{
+  "id": "dl-02-negative",
+  "origin": "synthetic",
+  "domain": "data_loss",
+  "pattern_id": "DL-02",
+  "base_path": "before",
+  "head_path": "after",
+  "expected_status": "no_defect",
+  "finding_id": null,
+  "background": "After every completed edit callback, unsaved text must survive OS process recreation; durable draft is authoritative. Trailing whitespace normalization is permitted.",
+  "trigger": "Type new text, callback completes, OS kills process before save.",
+  "expected_behavior": "New process restores latest draft.",
+  "root_cause": null,
+  "evidence_paths": [
+    "app/src/main/java/example/notes/Editor.kt",
+    "app/src/main/java/example/notes/DraftStore.kt"
+  ],
+  "negative_reason": "Persists each completed edit."
+}

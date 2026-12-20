@@ -1,0 +1,18 @@
+{
+  "id": "st-02-positive",
+  "origin": "synthetic",
+  "domain": "state_consistency",
+  "pattern_id": "ST-02",
+  "base_path": "before",
+  "head_path": "after",
+  "expected_status": "confirmed_defect",
+  "finding_id": "st-02-positive-defect",
+  "background": "On failed refresh the user can retry; loading ends on every terminal response.",
+  "trigger": "Repository read throws IOException.",
+  "expected_behavior": "Loading false and error shown.",
+  "root_cause": "New early return bypasses loading reset.",
+  "evidence_paths": [
+    "app/src/main/java/example/notes/Editor.kt"
+  ],
+  "negative_reason": null
+}

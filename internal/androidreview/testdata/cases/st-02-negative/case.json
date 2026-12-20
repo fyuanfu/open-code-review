@@ -1,0 +1,18 @@
+{
+  "id": "st-02-negative",
+  "origin": "synthetic",
+  "domain": "state_consistency",
+  "pattern_id": "ST-02",
+  "base_path": "before",
+  "head_path": "after",
+  "expected_status": "no_defect",
+  "finding_id": null,
+  "background": "On failed refresh the user can retry; loading ends on every terminal response.",
+  "trigger": "Repository read throws IOException.",
+  "expected_behavior": "Loading false and error shown.",
+  "root_cause": null,
+  "evidence_paths": [
+    "app/src/main/java/example/notes/Editor.kt"
+  ],
+  "negative_reason": "finally restores loading even on early return."
+}

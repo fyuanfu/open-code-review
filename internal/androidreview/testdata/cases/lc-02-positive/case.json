@@ -1,0 +1,18 @@
+{
+  "id": "lc-02-positive",
+  "origin": "synthetic",
+  "domain": "lifecycle",
+  "pattern_id": "LC-02",
+  "base_path": "before",
+  "head_path": "after",
+  "expected_status": "confirmed_defect",
+  "finding_id": "lc-02-positive-defect",
+  "background": "The selected notebook tab must survive Activity recreation.",
+  "trigger": "Select tab 0, rotate device and recreate Activity.",
+  "expected_behavior": "Previously selected tab restored.",
+  "root_cause": "Initialization overrides restored tab with default.",
+  "evidence_paths": [
+    "app/src/main/java/example/notes/Editor.kt"
+  ],
+  "negative_reason": null
+}

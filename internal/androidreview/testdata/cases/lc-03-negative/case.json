@@ -1,0 +1,19 @@
+{
+  "id": "lc-03-negative",
+  "origin": "synthetic",
+  "domain": "lifecycle",
+  "pattern_id": "LC-03",
+  "base_path": "before",
+  "head_path": "after",
+  "expected_status": "no_defect",
+  "finding_id": null,
+  "background": "Observe note sync events only while the screen is started; one listener per screen.",
+  "trigger": "Start, stop, start again, dispatch one event.",
+  "expected_behavior": "Exactly one listener receives event.",
+  "root_cause": null,
+  "evidence_paths": [
+    "app/src/main/java/example/notes/Editor.kt",
+    "app/src/main/java/example/notes/SyncBus.kt"
+  ],
+  "negative_reason": "Same listener identity registered and removed."
+}

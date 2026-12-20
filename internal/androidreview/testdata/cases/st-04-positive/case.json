@@ -1,0 +1,18 @@
+{
+  "id": "st-04-positive",
+  "origin": "synthetic",
+  "domain": "state_consistency",
+  "pattern_id": "ST-04",
+  "base_path": "before",
+  "head_path": "after",
+  "expected_status": "confirmed_defect",
+  "finding_id": "st-04-positive-defect",
+  "background": "Suggestions are associated with the note that initiated the request.",
+  "trigger": "Request suggestion for note A, select B before response.",
+  "expected_behavior": "Suggestion stored under A, not B.",
+  "root_cause": "Late callback uses mutable selected ID.",
+  "evidence_paths": [
+    "app/src/main/java/example/notes/Editor.kt"
+  ],
+  "negative_reason": null
+}

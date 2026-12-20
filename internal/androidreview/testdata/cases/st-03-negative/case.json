@@ -1,0 +1,19 @@
+{
+  "id": "st-03-negative",
+  "origin": "synthetic",
+  "domain": "state_consistency",
+  "pattern_id": "ST-03",
+  "base_path": "before",
+  "head_path": "after",
+  "expected_status": "no_defect",
+  "finding_id": null,
+  "background": "A note may show Saved only when the repository confirms commit. Whitespace normalization on save is permitted.",
+  "trigger": "Repository returns false on save.",
+  "expected_behavior": "Saved state remains false.",
+  "root_cause": null,
+  "evidence_paths": [
+    "app/src/main/java/example/notes/Editor.kt",
+    "app/src/main/java/example/notes/NoteRepository.kt"
+  ],
+  "negative_reason": "Saved follows Boolean commit result."
+}

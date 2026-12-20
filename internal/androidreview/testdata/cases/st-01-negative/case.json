@@ -1,0 +1,18 @@
+{
+  "id": "st-01-negative",
+  "origin": "synthetic",
+  "domain": "state_consistency",
+  "pattern_id": "ST-01",
+  "base_path": "before",
+  "head_path": "after",
+  "expected_status": "no_defect",
+  "finding_id": null,
+  "background": "Search results must correspond to the most recent query. Callbacks on the main thread may arrive out of order.",
+  "trigger": "Query A then B; B responds first, A later.",
+  "expected_behavior": "B remains displayed.",
+  "root_cause": null,
+  "evidence_paths": [
+    "app/src/main/java/example/notes/Editor.kt"
+  ],
+  "negative_reason": "Only matching latest generation publishes."
+}

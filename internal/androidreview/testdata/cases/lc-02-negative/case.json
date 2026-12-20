@@ -1,0 +1,18 @@
+{
+  "id": "lc-02-negative",
+  "origin": "synthetic",
+  "domain": "lifecycle",
+  "pattern_id": "LC-02",
+  "base_path": "before",
+  "head_path": "after",
+  "expected_status": "no_defect",
+  "finding_id": null,
+  "background": "The selected notebook tab must survive Activity recreation.",
+  "trigger": "Select tab 0, rotate device and recreate Activity.",
+  "expected_behavior": "Previously selected tab restored.",
+  "root_cause": null,
+  "evidence_paths": [
+    "app/src/main/java/example/notes/Editor.kt"
+  ],
+  "negative_reason": "Restores tab from Bundle, falling back only on first launch."
+}
