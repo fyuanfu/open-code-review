@@ -185,6 +185,20 @@ class Standalone(InstalledHelper):
         self.assertEqual(self.git("symbolic-ref", "--short", "HEAD"), "release")
         self.assertEqual(self.git("status", "--porcelain").splitlines(), ['M initial', 'A  staged', '?? untracked'])
 
+    def test_android_flag_forwarded(self):
+        folder, run = self.finish(self.start("42", "--android-review", "--background", "save contract"))
+        args = json.loads((folder / "calls.jsonl").read_text())
+        self.assertEqual(args, [
+            "review", "--repo", str(folder / "worktree"), "--from", self.common, "--to", self.head,
+            "--audience", "agent", "--analysis", "--format", "json", "--output", run["result"],
+            "--background", "save contract", "--android-review"])
+        self.assertEqual(run["snapshot"]["head"], self.head)
+        self.assertEqual(run["policy"]["project_rules"], "omitted")
+        child = self.start("--cleanup", folder / "run.json", "--android-review")
+        _, error = child.communicate(timeout=10)
+        self.assertNotEqual(child.returncode, 0)
+        self.assertIn("does not accept review options", error)
+
     def test_bare_number_uses_upstream_default_in_fork(self):
         self.git("remote", "rename", "origin", "upstream")
         self.git("remote", "add", "origin", "https://github.com/contributor/project.git")

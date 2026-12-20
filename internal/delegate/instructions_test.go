@@ -443,3 +443,27 @@ func assertDelegatePatch(t *testing.T, patch, want string) {
 		t.Error("patch contains ANSI color escapes")
 	}
 }
+
+func TestDelegateAndroidInstructionContract(t *testing.T) {
+	root := filepath.Join("..", "..")
+	for _, dir := range []string{"skills", "plugins/open-code-review/skills", "plugins/open-code-review/codex/skills"} {
+		raw, err := os.ReadFile(filepath.Join(root, dir, "open-code-review-delegate", "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, phrase := range []string{"--android-review", "android-validate", "input_fingerprint", "lifecycle", "state_consistency", "data_loss", "confirmed_defect", "pending_risk", "counterexample", "upgrade"} {
+			if !strings.Contains(string(raw), phrase) {
+				t.Errorf("%s missing %s", dir, phrase)
+			}
+		}
+		raw, err = os.ReadFile(filepath.Join(root, dir, "open-code-review", "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, phrase := range []string{"--android-review", "pending_risks", "android_review", "runtime reproduction"} {
+			if !strings.Contains(string(raw), phrase) {
+				t.Errorf("%s native missing %s", dir, phrase)
+			}
+		}
+	}
+}

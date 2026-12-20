@@ -148,11 +148,13 @@ def prepare_review_policy(tree, base, head, env):
         raise ValueError("project review policy is still present in the worktree; no review started")
 
 
-def review(folder, base, head, background, env):
+def review(folder, base, head, background, env, android_review=False):
     args = ["ocr", "review", "--repo", str(folder / "worktree"), "--from", base, "--to", head,
             "--audience", "agent", "--analysis", "--format", "json", "--output", str(folder / "review.json")]
     if background:
         args.extend(["--background", background])
+    if android_review:
+        args.append("--android-review")
     with subprocess.Popen(args, cwd=folder, env=env, stdout=sys.stderr,
                           start_new_session=os.name == "posix") as child:
         try:
@@ -199,7 +201,7 @@ def cleanup(manifest, offline):
     print(manifest)
 
 
-def run(number, repo, background, env, offline):
+def run(number, repo, background, env, offline, android_review=False):
     CACHE.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix=f"pr-{number}-", dir=CACHE))
     manifest = folder / "run.json"
@@ -222,7 +224,7 @@ def run(number, repo, background, env, offline):
         summary["policy"] = {"project_rules": "omitted", "mcp_config": "checked_empty"}
         save(manifest, summary)
         step = "review"
-        summary["ocr_exit"] = review(folder, base, snapshot["head"], background, offline)
+        summary["ocr_exit"] = review(folder, base, snapshot["head"], background, offline, android_review)
         if summary["ocr_exit"] != 0 or not result.is_file() or not result.stat().st_size:
             raise ValueError(f"OCR exited {summary['ocr_exit']}; no successful review")
         step = "verify_snapshot"
@@ -263,10 +265,11 @@ if __name__ == "__main__":
                            help="Discard this run's local snapshot, including edits and local-only commits")
     parser.add_argument("--repo", help="GitHub repository (OWNER/REPO)")
     parser.add_argument("--background", help="Business context for the review")
+    parser.add_argument("--android-review", action="store_true", help="Enable Android specialist review")
     args = parser.parse_args()
     env, offline = environments()
     if args.cleanup:
-        if args.repo or args.background:
+        if args.repo or args.background or args.android_review:
             parser.error("--cleanup does not accept review options")
         try:
             cleanup(args.cleanup, offline)
@@ -280,4 +283,4 @@ if __name__ == "__main__":
     except ValueError as error:
         parser.error(str(error))
     signal.signal(signal.SIGTERM, interrupt)
-    sys.exit(run(number, repo, args.background, env, offline))
+    sys.exit(run(number, repo, args.background, env, offline, args.android_review))

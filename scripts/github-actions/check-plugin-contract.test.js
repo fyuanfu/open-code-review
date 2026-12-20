@@ -1193,7 +1193,28 @@ function testMainDispatchesEachMode() {
   });
 }
 
+function testAndroidSkillMirrors() {
+  const root = path.resolve(__dirname, "../..");
+  for (const name of ["open-code-review", "open-code-review-delegate"]) {
+    const file = name + "/SKILL.md";
+    const canonical = fs.readFileSync(path.join(root, "skills", file), "utf8");
+    assert.ok(canonical.includes("--android-review"), file);
+    if (name.endsWith("-delegate")) {
+      assert.ok(canonical.includes("android-validate"), file);
+    }
+    for (const dir of ["plugins/open-code-review/skills", "plugins/open-code-review/codex/skills"]) {
+      assert.strictEqual(fs.readFileSync(path.join(root, dir, file), "utf8"), canonical, dir);
+      if (name === "open-code-review") {
+        const helper = name + "/scripts/review_pr.py";
+        assert.strictEqual(fs.readFileSync(path.join(root, dir, helper), "utf8"),
+          fs.readFileSync(path.join(root, "skills", helper), "utf8"), dir);
+      }
+    }
+  }
+}
+
 function main_() {
+  testAndroidSkillMirrors();
   testExtractsRawCurlUrl();
   testBlobIsFileAndTreeIsDir();
   testMarkdownLinkParenNotSwallowed();
